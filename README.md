@@ -1,6 +1,6 @@
 # VitePress Docs Lint
 
-`@neomanex/vitepress-docs-lint` is a fast, dependency-light linter for VitePress markdown sources. It catches the two content faults that break a VitePress build late and with a misleading error: frontmatter YAML that fails to parse, and bare `<placeholder>` text that the Vue template compiler reads as an unclosed HTML element. Unlike the build itself, it reports every fault in every file at once, each as `path:line: reason` pointing at the line the author wrote. Published by [Neomanex](https://neomanex.com).
+`@neomanex/vitepress-docs-lint` is a dependency-light linter for VitePress markdown sources. It catches the two content faults that break a VitePress build late and with a misleading error: frontmatter YAML that fails to parse, and bare `<placeholder>` text that the Vue template compiler reads as an unclosed HTML element. Unlike the build itself, it reports every fault in every file at once, each as `path:line: reason` pointing at the line the author wrote. Published by [Neomanex](https://neomanex.com).
 
 ```bash
 npx @neomanex/vitepress-docs-lint
@@ -114,12 +114,18 @@ A `docs.config.json` change, in the hook or in CI, lints every declared root as 
 
 ## CI
 
-Lint only the markdown a change touches (any CI system with `git` and Node):
+Lint only the markdown a change touches (any CI system with `git` and Node, POSIX `sh` or later):
 
 ```bash
-git diff --name-only --diff-filter=ACMR "$BASE_SHA" HEAD \
-  | xargs -r npx --yes @neomanex/vitepress-docs-lint@0.1.0
+list="$(mktemp)" || exit 2
+git diff -z --name-only --diff-filter=ACMR "$BASE_SHA" HEAD -- \
+  ':(top,glob)**/*.md' ':(top,literal)docs.config.json' > "$list" || exit 2
+if [ -s "$list" ]; then
+  xargs -0 npx --yes @neomanex/vitepress-docs-lint@0.1.0 < "$list"
+fi
 ```
+
+File names travel NUL-separated, so a name with spaces or quotes reaches the linter as one argument. The list goes through a file rather than a pipe, so a failing `git diff` fails the step even where the shell has no `pipefail`. A change with no markdown exits 0 without running the linter (run with no files, it lints every declared root). When the linter reports faults or cannot run, the step fails (`xargs` exits non-zero: 123 with GNU xargs) and the linter's own output names each fault.
 
 GitHub Actions, linting the whole corpus:
 
