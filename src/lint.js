@@ -168,6 +168,11 @@ export function lintRoot(dir, { recursive = true, skip = () => false, withhold =
   })
 }
 
+/** A `docs.config.json` that cannot be used: invalid JSON or unusable source roots. */
+export class ManifestError extends Error {
+  name = 'ManifestError'
+}
+
 /**
  * Read the documentation manifest of a repository.
  *
@@ -176,7 +181,7 @@ export function lintRoot(dir, { recursive = true, skip = () => false, withhold =
  *
  * @param {string} dir - Directory that may hold `docs.config.json`
  * @returns {Object|null} The parsed manifest, or null when there is none
- * @throws {Error} When the file is not valid JSON or lacks usable source roots
+ * @throws {ManifestError} When the file is not valid JSON or lacks usable source roots
  */
 export function readManifest(dir) {
   const path = join(dir, MANIFEST_FILE)
@@ -190,16 +195,16 @@ export function readManifest(dir) {
   try {
     manifest = JSON.parse(readFileSync(path, 'utf-8'))
   } catch (err) {
-    throw new Error(`${path}: not valid JSON (${err.message})`)
+    throw new ManifestError(`${path}: not valid JSON (${err.message})`)
   }
 
   if (!manifest || !Array.isArray(manifest.sources)) {
-    throw new Error(`${path}: "sources" must be an array`)
+    throw new ManifestError(`${path}: "sources" must be an array`)
   }
 
   manifest.sources.forEach((source, index) => {
     if (!source || typeof source.root !== 'string' || source.root.trim() === '') {
-      throw new Error(`${path}: sources[${index}].root must be a non-empty string`)
+      throw new ManifestError(`${path}: sources[${index}].root must be a non-empty string`)
     }
   })
 

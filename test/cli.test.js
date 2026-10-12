@@ -208,4 +208,14 @@ describe('CLI unexpected errors', () => {
 
     assert.equal(code, 2)
   })
+
+  it('a manifest without a sources array exits 2 with one line naming the file, no stack trace', () => {
+    write('docs.config.json', '{ "title": "example", "nav": [] }')
+
+    const { code, stderr } = run()
+
+    assert.equal(code, 2)
+    assert.match(stderr, /docs\.config\.json: "sources" must be an array/)
+    assert.doesNotMatch(stderr, /^\s+at /m)
+  })
 })

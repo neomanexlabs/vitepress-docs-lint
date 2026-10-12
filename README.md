@@ -84,7 +84,7 @@ docs/setup.md:42: unclosed element <slug>: Vue reads it as an HTML tag; wrap it 
 | 1 | One or more faults, all listed |
 | 2 | Unexpected error: malformed `docs.config.json`, bad arguments, unreadable file |
 
-Exit 1 is reserved for content faults, so a script can tell "fix these pages" from "the tool could not run".
+Exit 1 is reserved for content faults, so a script can tell "fix these pages" from "the tool could not run". A malformed manifest or bad arguments print one line naming the problem; only a genuinely unexpected error prints a stack trace.
 
 ## Pre-commit
 
@@ -139,7 +139,7 @@ lintFrontmatter(source)           // {line, reason} | null
 findUnclosedElements(source)      // [{line, text, reason}, ...]
 lintFiles(paths, { skip })        // [{path, line, reason}, ...] sorted by path, then line
 lintRoot(dir, { recursive, skip, withhold })
-readManifest(dir)                 // parsed docs.config.json | null; throws when malformed
+readManifest(dir)                 // parsed docs.config.json | null; throws ManifestError when malformed
 ```
 
 `skip(path)` returning true leaves a file out of the body check only. `withhold` takes globs, matched as described above. Results are deterministic: sorted by path, then line.

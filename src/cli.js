@@ -17,6 +17,7 @@ import { existsSync } from 'node:fs'
 import {
   DEFAULT_WITHHOLD,
   MANIFEST_FILE,
+  ManifestError,
   SKIP_DIRECTORIES,
   lintFiles,
   markdownFiles,
@@ -190,6 +191,8 @@ try {
 } catch (err) {
   if (err instanceof UsageError) {
     console.error(`vitepress-docs-lint: ${err.message}\n\n${USAGE}`)
+  } else if (err instanceof ManifestError) {
+    console.error(`vitepress-docs-lint: ${err.message}`)
   } else {
     console.error(`vitepress-docs-lint: unexpected error: ${err && err.message}`)
     console.error(err && err.stack)

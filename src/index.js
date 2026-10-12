@@ -9,4 +9,4 @@
 
 export { lintFrontmatter } from './frontmatter.js'
 export { findUnclosedElements } from './body.js'
-export { DEFAULT_WITHHOLD, lintFiles, lintRoot, readManifest } from './lint.js'
+export { DEFAULT_WITHHOLD, ManifestError, lintFiles, lintRoot, readManifest } from './lint.js'
