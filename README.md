@@ -11,12 +11,17 @@ npx @neomanex/vitepress-docs-lint
 | Check | Fault | Why the build cannot tell you |
 |-------|-------|-------------------------------|
 | Frontmatter | YAML that does not parse, typically an unquoted colon: `title: Setup: the basics` | VitePress fails deep inside the bundler with a parser stack trace that names no page |
-| Body | A bare angle-bracket construct such as `<slug>`, `<user id>` or `R<G<B ... >` that names no known HTML or VitePress tag and never closes | VitePress compiles each page as a Vue component; the error position is in the transformed component, not your file, and the build stops at the first offending page |
+| Body | A bare angle-bracket construct such as `<slug>` or `<user id>` that names no known HTML or VitePress tag and never closes | VitePress compiles each page as a Vue component; the error position is in the transformed component, not your file, and the build stops at the first offending page |
+
+The body check parses each page with [markdown-it](https://github.com/markdown-it/markdown-it), configured as VitePress configures it, and inspects only the raw HTML the parser passes through to the Vue template compiler. Markdown that the parser turns into text or code never reaches the check.
 
 What is never a fault:
 
-- Known HTML and VitePress tags (`<br>`, `<details>...</details>`, `<Badge>`), self-closing elements (`<Foo/>`) and any element whose closing tag appears in the page
-- Anything inside a fenced block (```` ``` ```` or `~~~`) or an inline code span. Code spans pair within one paragraph only, as in CommonMark, so a single stray backtick never shifts the pairing for the rest of the file
+- Known HTML and VitePress tags (`<br>`, `<wbr>`, `<details>...</details>`, `<Badge>`), self-closing elements (`<Foo/>`) and any element whose closing tag appears in the page
+- Code spans, fenced blocks (```` ``` ```` or `~~~`) and indented code blocks. Code spans end where CommonMark ends them, at a paragraph, heading, list item or table cell, so a single stray backtick never hides a fault elsewhere
+- Autolinks (`<https://example.com>`, `<ops@example.com>`), backslash-escaped brackets (`\<id>`), HTML comments, and prose such as `R<G<B` that is not a valid HTML tag
+
+Known limitation: a known HTML tag that is opened and never closed (a `<div>` with no `</div>`) is not reported, although it also breaks the build.
 
 A page with both a frontmatter fault and a body fault reports both. One faulty file never hides another.
 
@@ -104,6 +109,8 @@ repos:
 ```
 
 Only staged files are linted. Staging `docs.config.json` lints every declared root.
+
+A `docs.config.json` change, in the hook or in CI, lints every declared root as it is on disk, tracked or not, so an untracked draft under a root is linted too.
 
 ## CI
 

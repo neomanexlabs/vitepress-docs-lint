@@ -27,19 +27,41 @@ const DELIMITER = '---'
  *   document has no (terminated) frontmatter
  */
 function extractFrontmatter(source) {
-  const lines = source.split('\n')
-
-  if (lines[0].trim() !== DELIMITER) {
-    return null
-  }
-
-  const closing = lines.findIndex((line, index) => index > 0 && line.trim() === DELIMITER)
+  const closing = closingDelimiter(source)
 
   if (closing === -1) {
     return null
   }
 
-  return lines.slice(1, closing).join('\n')
+  return source.split('\n').slice(1, closing).join('\n')
+}
+
+/**
+ * Index of the line holding the closing frontmatter delimiter.
+ *
+ * @param {string} source - Full document text
+ * @returns {number} 0-based line index of the closing `---`, or -1 when the
+ *   document has no (terminated) frontmatter
+ */
+function closingDelimiter(source) {
+  const lines = source.split('\n')
+
+  if (lines[0].trim() !== DELIMITER) {
+    return -1
+  }
+
+  return lines.findIndex((line, index) => index > 0 && line.trim() === DELIMITER)
+}
+
+/**
+ * Number of leading lines the frontmatter block occupies, delimiters included.
+ * VitePress removes them before rendering the page body, valid YAML or not.
+ *
+ * @param {string} source - Full document text
+ * @returns {number} Lines to skip to reach the body; 0 without frontmatter
+ */
+export function frontmatterLineCount(source) {
+  return closingDelimiter(source) + 1
 }
 
 /**

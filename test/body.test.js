@@ -48,18 +48,17 @@ describe('findUnclosedElements: every fault in a file', () => {
     assert.equal(faults[0].text, '<declared attr>')
   })
 
-  it('a comparison like R<G<B is a fault, because Vue reads it as one', () => {
-    // The `>` that closes the accidental element is the blockquote marker on
-    // the next line.
+  it('a comparison like R<G<B in prose is not a fault', () => {
+    // markdown-it escapes `<G<B)` as text because it is not a valid HTML tag,
+    // and the `>` on the next line is a blockquote marker the parser strips.
+    // The Vue compiler never sees an element. Verified against a real
+    // VitePress build, which succeeds on this page.
     const source = [
       '> Colours `(238,232,254)` and `(30,26,40)`, R<G<B). Evidence:',
       '> `screenshot-dark.png`.'
     ].join('\n')
 
-    const faults = findUnclosedElements(source)
-
-    assert.equal(faults.length, 1)
-    assert.ok(faults[0].text.startsWith('<B'))
+    assert.deepEqual(findUnclosedElements(source), [])
   })
 
   it('a clean document is an empty list', () => {
@@ -162,5 +161,108 @@ describe('findUnclosedElements: code spans pair within a paragraph only', () => 
 
   it('a span broken over a soft line break inside one paragraph is still masked', () => {
     assert.deepEqual(findUnclosedElements('Call `records_get(\nid=<slug>)` to read it.'), [])
+  })
+})
+
+/**
+ * Ground truth for the cases below is a one-page `vitepress build`: a page the
+ * build rejects with "Element is missing end tag" must report its element at
+ * the author's line, and a page the build accepts must be clean.
+ */
+const FRONTMATTER = ['---', 'title: t', '---']
+
+/**
+ * A page with a three-line frontmatter block, as the build sees it.
+ *
+ * @param {string[]} body - Body lines
+ * @returns {string} Full document text
+ */
+function page(body) {
+  return [...FRONTMATTER, ...body].join('\n')
+}
+
+describe('findUnclosedElements: code spans end at their inline container', () => {
+  it('a stray backtick in a heading cannot mask a fault on the next line', () => {
+    const source = page([
+      '# Heading with stray `',                 // 4
+      'real <id> here and `code`'              // 5
+    ])
+
+    assert.deepEqual(findUnclosedElements(source).map(f => [f.line, f.text]), [[5, '<id>']])
+  })
+
+  it('a stray backtick in one list item cannot mask a fault in the next', () => {
+    const source = page([
+      '# A',                                                     // 4
+      '',                                                        // 5
+      '- first item has a stray ` backtick',                     // 6
+      '- second item has a real <id> fault and `code`'           // 7
+    ])
+
+    assert.deepEqual(findUnclosedElements(source).map(f => [f.line, f.text]), [[7, '<id>']])
+  })
+
+  it('a stray backtick in one table cell cannot mask a fault in the next row', () => {
+    const source = page([
+      '# A',              // 4
+      '',                 // 5
+      '| a | b |',        // 6
+      '|---|---|',        // 7
+      '| stray ` | x |',  // 8
+      '| <id> | `y` |'    // 9
+    ])
+
+    assert.deepEqual(findUnclosedElements(source).map(f => [f.line, f.text]), [[9, '<id>']])
+  })
+})
+
+describe('findUnclosedElements: angle brackets that never reach the Vue compiler', () => {
+  const clean = {
+    'an autolink': 'See <https://example.com/docs> for more.',
+    'an email autolink': 'Mail <ops@example.com> please.',
+    'a backslash-escaped bracket': 'Pass the \\<id> of the row.',
+    'an HTML comment': '<!-- TODO: fill <id> later -->\n\ntext',
+    'an indented code block': 'Example:\n\n    GET /items/<id>\n\ndone',
+    'a void element such as wbr': 'long<wbr>word'
+  }
+
+  for (const [label, body] of Object.entries(clean)) {
+    it(`${label} is not a fault`, () => {
+      assert.deepEqual(findUnclosedElements(page(['# A', '', body])), [])
+    })
+  }
+
+  it('positive control: the same page with a bare element is a fault at its line', () => {
+    const faults = findUnclosedElements(page(['# A', '', 'Use <id> unsafely.']))
+
+    assert.deepEqual(faults.map(f => [f.line, f.text]), [[6, '<id>']])
+  })
+
+  it('an element inside a raw HTML block is a fault at its own line', () => {
+    const source = page([
+      '<section>',          // 4
+      'Fill in <name>.',    // 5
+      '</section>'          // 6
+    ])
+
+    assert.deepEqual(findUnclosedElements(source).map(f => [f.line, f.text]), [[5, '<name>']])
+  })
+})
+
+describe('findUnclosedElements: a stray backtick far from the fault', () => {
+  it('reports the real element at its exact line after many code-span paragraphs', () => {
+    const lines = [...FRONTMATTER, '# Far', '', 'A stray ` backtick in prose.', '']
+
+    for (let i = 1; i <= 200; i++) {
+      lines.push(`Paragraph ${i} with \`code ${i}\` span.`)
+      lines.push('')
+    }
+
+    lines.push('Real fault <id> here.')
+    const expectedLine = lines.length
+
+    const faults = findUnclosedElements(lines.join('\n'))
+
+    assert.deepEqual(faults.map(f => [f.line, f.text]), [[expectedLine, '<id>']])
   })
 })
