@@ -1,0 +1,63 @@
+# Publish to npm on a version tag (`v*`), through npm trusted publishing (OIDC)
+# with provenance. No npm token is stored in the repository.
+#
+# The full lint-test workflow runs first as the release gate: a tag push does
+# not trigger it on its own, and a published npm version can never be reused.
+name: release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions: {}
+
+jobs:
+  test:
+    name: Release gate
+    uses: ./.github/workflows/lint-test.yml
+    permissions:
+      contents: read
+
+  publish:
+    name: Publish to npm
+    needs: [test]
+    runs-on: ubuntu-latest
+    environment:
+      name: npm
+      url: https://www.npmjs.com/package/@neomanex/vitepress-docs-lint
+    # `id-token: write` is the OIDC mint for trusted publishing, scoped to this
+    # job alone. Nothing installs or runs third-party code here: the package
+    # has no build step, so `npm publish` packs the checked-out sources.
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          # Node 24 bundles npm 11, which trusted publishing requires.
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Tag matches package version
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          if [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match package.json version ${version}"
+            exit 1
+          fi
+
+      - name: npm supports trusted publishing
+        run: |
+          set -euo pipefail
+          npm --version
+          node -e 'const [a, b, c] = process.argv[1].split(".").map(Number); if (a < 11 || (a === 11 && (b < 5 || (b === 5 && c < 1)))) { console.error("npm >= 11.5.1 required for trusted publishing"); process.exit(1) }' "$(npm --version)"
+
+      - name: Publish
+        run: npm publish --provenance --access public

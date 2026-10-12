@@ -1,0 +1,86 @@
+# Pull-request gate: unit tests on every supported Node line, package contents,
+# identifier and punctuation checks.
+#
+# `pull_request`, never `pull_request_target`: the jobs run contributor code,
+# so they must not run with base-repo secrets or a write token. Nothing here
+# publishes anything. release.yml reuses this workflow as its release gate.
+name: lint-test
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # Mirrors `engines.node` (>=20) plus the current LTS line.
+        node-version: ['20', '22']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node ${{ matrix.node-version }}
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install and test
+        run: npm ci && npm test
+
+      - name: CLI smoke test
+        run: node src/cli.js --help
+
+  checks:
+    name: Package and identifier checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+
+      - name: Package contents
+        run: |
+          set -euo pipefail
+          # Only the runtime sources, README, LICENSE and package.json ship.
+          npm pack --dry-run --json \
+            | node -e 'const [p] = JSON.parse(require("fs").readFileSync(0, "utf8")); const bad = p.files.map(f => f.path).filter(f => !/^(src\/[^/]+\.js|README\.md|LICENSE|package\.json)$/.test(f)); if (bad.length) { console.error("unexpected files in package: " + bad.join(", ")); process.exit(1) } console.log(p.files.length + " files, package contents clean")'
+
+      - name: Identifier check
+        run: |
+          set -euo pipefail
+          # The pattern list lives here, in the gate itself, so this file is
+          # the one exclusion from its own scan.
+          if grep -rniE "pkg\.dev|gcr\.io|gitlab\.com|@neomanex\.com" . \
+              --exclude-dir=.git --exclude-dir=node_modules --exclude=lint-test.yml; then
+            echo "::error::deployment-specific identifiers found (hits above)"
+            exit 1
+          fi
+          echo "identifier check clean"
+
+          # Published text uses plain punctuation only, so no em dash anywhere.
+          # The character is built with printf so this file stays free of it.
+          em_dash="$(printf '\342\200\224')"
+          if grep -rn "$em_dash" . --exclude-dir=.git --exclude-dir=node_modules; then
+            echo "::error::em dash found (hits above). Use a period, comma, colon or parentheses."
+            exit 1
+          fi
+          echo "punctuation check clean"
