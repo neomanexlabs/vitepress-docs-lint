@@ -11,19 +11,19 @@
  * a bad invocation is always 2.
  */
 
-import { isAbsolute, posix, relative, resolve, sep } from 'node:path'
+import { posix, relative, resolve, sep } from 'node:path'
 import { existsSync } from 'node:fs'
 
 import {
   DEFAULT_WITHHOLD,
   MANIFEST_FILE,
   ManifestError,
-  SKIP_DIRECTORIES,
   lintFiles,
   markdownFiles,
   readManifest,
   withheldUnder
 } from './lint.js'
+import { owningRoot } from './roots.js'
 
 /** Process exit codes. */
 const EXIT = Object.freeze({ CLEAN: 0, FAULTS: 1, UNEXPECTED: 2 })
@@ -88,33 +88,6 @@ function parseArgs(argv) {
   }
 
   return options
-}
-
-/**
- * Whether `path` sits inside `dir` (or is `dir`).
- *
- * @param {string} dir - Absolute directory
- * @param {string} path - Absolute path
- * @returns {boolean} True when inside
- */
-function isInside(dir, path) {
-  const rel = relative(dir, path)
-
-  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
-}
-
-/**
- * The deepest declared root containing a file, so overlapping roots never lint
- * a file twice and withhold globs see the most specific relative path.
- *
- * @param {string[]} roots - Absolute source roots
- * @param {string} path - Absolute file path
- * @returns {string|undefined} The owning root, or undefined when none contains it
- */
-function owningRoot(roots, path) {
-  return roots
-    .filter(root => isInside(root, path) && !relative(root, path).split(sep).some(s => SKIP_DIRECTORIES.has(s)))
-    .sort((a, b) => b.length - a.length)[0]
 }
 
 /**
