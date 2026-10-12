@@ -1,0 +1,38 @@
+{
+  "name": "@neomanex/vitepress-docs-lint",
+  "version": "0.1.0",
+  "description": "Lint VitePress markdown sources for frontmatter YAML faults and unclosed angle-bracket elements, reporting every fault with file and line.",
+  "type": "module",
+  "bin": {
+    "vitepress-docs-lint": "src/cli.js"
+  },
+  "files": [
+    "src"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "vitepress",
+    "markdown",
+    "lint",
+    "frontmatter",
+    "docs"
+  ],
+  "author": "Neomanex (https://neomanex.com)",
+  "license": "MIT",
+  "homepage": "https://neomanex.com",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/neomanexlabs/vitepress-docs-lint.git"
+  },
+  "bugs": {
+    "url": "https://github.com/neomanexlabs/vitepress-docs-lint/issues"
+  },
+  "dependencies": {
+    "js-yaml": "^5.4.3"
+  }
+}
