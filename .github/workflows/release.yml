@@ -29,6 +29,9 @@ jobs:
     # `id-token: write` is the OIDC mint for trusted publishing, scoped to this
     # job alone. Nothing installs or runs third-party code here: the package
     # has no build step, so `npm publish` packs the checked-out sources.
+    # Dependencies are managed with pnpm (the lint-test gate installs with
+    # --frozen-lockfile); publishing stays on npm, whose trusted publishing
+    # with provenance is what this job relies on.
     permissions:
       contents: read
       id-token: write

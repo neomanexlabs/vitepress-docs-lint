@@ -31,13 +31,18 @@ jobs:
         with:
           persist-credentials: false
 
+      # No `version:` input: the action installs the exact pnpm that
+      # package.json `packageManager` pins.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
       - name: Set up Node ${{ matrix.node-version }}
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: ${{ matrix.node-version }}
 
       - name: Install and test
-        run: npm ci && npm test
+        run: pnpm install --frozen-lockfile && pnpm test
 
       - name: CLI smoke test
         run: node src/cli.js --help
@@ -61,6 +66,8 @@ jobs:
         run: |
           set -euo pipefail
           # Only the runtime sources, README, LICENSE and package.json ship.
+          # npm reads the same `files` list the release publishes with, and
+          # its --dry-run --json is the machine-readable file list.
           npm pack --dry-run --json \
             | node -e 'const [p] = JSON.parse(require("fs").readFileSync(0, "utf8")); const bad = p.files.map(f => f.path).filter(f => !/^(src\/[^/]+\.js|README\.md|LICENSE|package\.json)$/.test(f)); if (bad.length) { console.error("unexpected files in package: " + bad.join(", ")); process.exit(1) } console.log(p.files.length + " files, package contents clean")'
 
