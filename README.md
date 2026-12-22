@@ -13,9 +13,11 @@ npx @neomanex/vitepress-docs-lint
 | Frontmatter | YAML that does not parse, typically an unquoted colon: `title: Setup: the basics` | VitePress fails deep inside the bundler with a parser stack trace that names no page |
 | Body | A tag that is never closed (`<slug>`, `<table>`), a closing tag that closes nothing, a malformed tag, or a `{{` with no `}}` | VitePress compiles each page as a Vue component; the error position is in the transformed component, not your file, and the build stops at the first offending page |
 
-The body check keeps no list of tags and does not count openers and closers. It renders each page with [markdown-it](https://github.com/markdown-it/markdown-it) and the component rule VitePress uses, hands the result to the parser of the Vue template compiler, and traces every error back to the line and the tag you wrote. A known HTML tag is treated like any other: an unclosed `<table>` is a fault, and so is a `<div>` opened in one paragraph and closed in another, because the build refuses both.
+The body check keeps no list of tags and does not count openers and closers. It renders each page with [markdown-it](https://github.com/markdown-it/markdown-it) and the component rule VitePress uses, reads its custom blocks (`::: tip`, `::: details`, `::: v-pre`, `::: raw`, `::: code-group`) and GitHub alerts the way it does, hands the result to the parser of the Vue template compiler, and traces every error back to the line and the tag you wrote. A known HTML tag is treated like any other: an unclosed `<table>` is a fault, and so is a `<div>` opened in one paragraph and closed in another, because the build refuses both.
 
-Every mistake is reported, including the ones Vue hides behind the first, and a mistake is reported once: a list item left open by your unclosed `<b>` is not a second fault. When Vue refuses a page but the error sits on generated HTML, such as a stray `<p>` inside a paragraph, the page still fails, with Vue's message on the line where that paragraph starts. A comment that never ends is reported on the first line of the body.
+Every mistake is reported, including the ones Vue hides behind the first, and a mistake is reported once: a list item left open by your unclosed `<b>` is not a second fault. When the error sits on generated HTML, the fault names the text that caused it, such as the `<p>` you wrote inside a paragraph. If no text explains the error, the page still fails, with Vue's message on the line where that block starts. A comment that never ends is reported where it starts, and what it hides is checked once you close it.
+
+Titles are part of the page too. VitePress puts custom block titles, code group labels, alert titles and the language of a fence into the HTML, so a `<slug>` there is a fault.
 
 What is never a fault:
 
@@ -23,7 +25,7 @@ What is never a fault:
 - Code spans, fenced blocks (```` ``` ```` or `~~~`) and indented code blocks. Code spans end where CommonMark ends them, at a paragraph, heading, list item or table cell, so a single stray backtick never hides a fault elsewhere
 - Autolinks (`<https://example.com>`, `<ops@example.com>`), backslash-escaped brackets (`\<id>`), HTML comments, and prose such as `R<G<B` that is not a valid HTML tag
 
-Two things are outside the check. JavaScript inside `{{ }}` and attribute bindings is not evaluated. VitePress containers (`::: tip`) are read as plain paragraphs, so a tag alone on the line right after the `:::` opener, or a `{{` left open inside `::: v-pre`, can be reported although the page builds.
+JavaScript inside `{{ }}` and attribute bindings is not evaluated.
 
 A page with both a frontmatter fault and a body fault reports both. One faulty file never hides another.
 
