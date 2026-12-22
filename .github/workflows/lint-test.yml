@@ -24,7 +24,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Mirrors `engines.node` (>=20) plus the current LTS line.
+        # Mirrors `engines.node` (>=20.19) plus the current LTS line. '20'
+        # resolves to the newest 20.x, which is past the 20.19 floor.
         node-version: ['20', '22']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
