@@ -20,6 +20,9 @@ importers:
       markdown-it:
         specifier: 15.0.3
         version: 15.0.3
+      markdown-it-container:
+        specifier: 4.0.0
+        version: 4.0.0
 
 packages:
 
@@ -80,6 +83,9 @@ packages:
 
   linkify-it@6.1.2:
     resolution: {integrity: sha512-cSnsAHdN6l53Dnq8OWZhivjOtShE/c39QDt891RYmA8KLN9Wt8szHE63V8Z7b2tTADnFnp5/i/Y07DHRzEUnTQ==}
+
+  markdown-it-container@4.0.0:
+    resolution: {integrity: sha512-HaNccxUH0l7BNGYbFbjmGpf5aLHAMTinqRZQAEQbMr2cdD3z91Q6kIo1oUn1CQndkT03jat6ckrdRYuwwqLlQw==}
 
   markdown-it@15.0.3:
     resolution: {integrity: sha512-+Az7Ojz3iRGu8KYMvJ6xVhvrxP3eE+vEtJX75Ow88XBpcQNV/0lGX5ZynIIBftREo4DC2jsveAMDaeltmm8QvQ==}
@@ -155,6 +161,8 @@ snapshots:
   linkify-it@6.1.2:
     dependencies:
       uc.micro: 3.0.0
+
+  markdown-it-container@4.0.0: {}
 
   markdown-it@15.0.3:
     dependencies:

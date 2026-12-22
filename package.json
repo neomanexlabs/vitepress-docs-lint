@@ -20,7 +20,7 @@
   },
   "packageManager": "pnpm@10.23.0",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/*.test.js"
   },
   "keywords": [
     "vitepress",
@@ -54,6 +54,7 @@
     "@mdit-vue/plugin-component": "4.0.0",
     "@vue/compiler-dom": "3.5.41",
     "js-yaml": "^5.4.3",
-    "markdown-it": "15.0.3"
+    "markdown-it": "15.0.3",
+    "markdown-it-container": "4.0.0"
   }
 }
