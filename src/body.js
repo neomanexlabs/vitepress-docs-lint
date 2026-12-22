@@ -1,186 +1,203 @@
 /**
- * Markdown body check: unclosed angle-bracket elements.
+ * Markdown body check: HTML the Vue template compiler refuses.
  *
- * VitePress renders each markdown page to HTML with markdown-it, then compiles
- * that HTML as the template of a Vue single-file component. markdown-it escapes
- * every `<` it does not recognise as raw HTML, so the only angle brackets the
- * Vue compiler ever reads as markup are the page's raw HTML: the `html_inline`
- * and `html_block` tokens. A bare `<slug>` in prose is such raw HTML, an opening
- * element with no closing tag, and the build fails with "Element is missing
- * end tag" at a position in the TRANSFORMED component, a line that matches
- * nothing in the source page. The compiler also stops at the first such page,
- * so a corpus with many offenders costs one build per offender.
+ * VitePress renders each page to HTML, then compiles that HTML as the template
+ * of a Vue component. A bare `<slug>` or `<table>` in prose is an opening tag
+ * with no closing tag, and the build fails at a position in the TRANSFORMED
+ * component, a line that matches nothing in the source page. It also stops at
+ * the first such page, so a corpus with many offenders costs one build per
+ * offender.
  *
- * This module parses the page with markdown-it configured as VitePress
- * configures it, and reports every such element, each at the author's own line,
- * before the build runs. Code spans, fenced and indented code, autolinks,
- * backslash escapes and HTML comments never reach the check, because the parser
- * does not emit them as raw HTML.
+ * Whether a page is refused is Vue's decision, so this module asks Vue's own
+ * parser instead of keeping a list of tags or counting openers and closers: a
+ * `<div>` opened in one paragraph and closed in another is balanced on paper
+ * and still breaks the build.
  *
- * What counts as a fault: an element in the page's raw HTML that names no known
- * HTML or VitePress tag, is not self-closing, and whose closing tag appears
- * nowhere in the page's raw HTML.
+ * Vue's error list is not a list of the author's mistakes, though. When a
+ * parent closes over several open tags it names only the innermost, and a tag
+ * that swallows the rest of the page makes every element around it look
+ * unclosed. So one mistake is taken at a time: record it, blank it out, and
+ * parse again, which uncovers what it hid and removes what it caused.
  */
 
-import MarkdownIt from 'markdown-it'
+import { ErrorCodes, parse } from '@vue/compiler-dom'
 
 import { frontmatterLineCount } from './frontmatter.js'
+import { faultReason, pageReason } from './reason.js'
+import { newlines, renderPage } from './render.js'
 
-/**
- * Tags HTML and VitePress understand, including the HTML void elements, which
- * never take a closing tag. These are the author's business, not this check's:
- * a closing tag may legitimately sit far from its opener, so they are skipped
- * rather than balance-checked.
- */
-const KNOWN_TAGS = new Set([
-  'a', 'abbr', 'area', 'b', 'badge', 'base', 'blockquote', 'body', 'br', 'button',
-  'code', 'col', 'colgroup', 'dd', 'details', 'div', 'dl', 'dt', 'em', 'embed',
-  'figcaption', 'figure', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'head', 'hr',
-  'html', 'i', 'iframe', 'img', 'input', 'kbd', 'li', 'link', 'mark', 'meta',
-  'ol', 'p', 'picture', 'pre', 'q', 's', 'script', 'section', 'small', 'source',
-  'span', 'strong', 'style', 'sub', 'summary', 'sup', 'table', 'tbody', 'td',
-  'template', 'tfoot', 'th', 'thead', 'tr', 'track', 'u', 'ul', 'video', 'wbr',
-  // VitePress built-in components.
-  'ClientOnly', 'Content', 'Badge'
+/** Errors that change how the rest of the page is read, so they are blanked. */
+const CASCADING = new Set([
+  ErrorCodes.X_MISSING_END_TAG,
+  ErrorCodes.X_INVALID_END_TAG,
+  ErrorCodes.X_MISSING_INTERPOLATION_END
 ])
 
 /**
- * An opening element: `<name`, then anything that is not another angle
- * bracket, then `>`.
- *
- * Applied only to raw HTML, which reaches the Vue compiler verbatim. Vue's
- * tokenizer commits to a tag the moment it sees `<` followed by a letter, so
- * inside an HTML block a comparison such as `R<G<B ... >` really is an element
- * to Vue and is reported.
+ * A comment, or a tag as Vue delimits it: a `>` inside a quoted attribute value
+ * does not end the tag. Comments are matched so that a tag inside one is not.
  */
-const ELEMENT = /<([A-Za-z_][A-Za-z0-9_.-]*)([^<>]*)>/g
+const MARKUP = /<!--[\s\S]*?-->|<\/?[A-Za-z](?:=\s*(?:"[^"]*"|'[^']*')|=(?!\s*["'])|[^>=])*>/g
 
-/** A closing tag, naming the element it closes. */
-const CLOSING = /<\/([A-Za-z_][A-Za-z0-9_.-]*)\s*>/g
+/** The start of a Vue expression. */
+const MUSTACHE = '{{'
 
-/** An HTML comment. Its content is never markup. */
-const COMMENT = /<!--[\s\S]*?-->/g
+/**
+ * A mistake traced back to the author's text.
+ *
+ * @typedef {Object} Mistake
+ * @property {import('@vue/compiler-dom').CompilerError} error - Vue's error
+ * @property {number} at - Offset in the rendered HTML where the text starts
+ * @property {string} text - The text exactly as written
+ * @property {number} line - 0-based body line it starts on
+ */
 
-/** The parser VitePress uses, with the options VitePress sets. */
-const parser = new MarkdownIt({ html: true, linkify: true })
+/**
+ * Every error Vue's parser reports for a template.
+ *
+ * @param {string} html - Rendered page
+ * @returns {Array<{code?: number, message: string, offset: number}>} Errors in
+ *   the order Vue raises them. An error at the end of the input means a tag or
+ *   comment never ended
+ */
+function templateErrors(html) {
+  const errors = []
 
-// Record where each inline HTML token starts in its inline source, so a fault
-// in a multi-line paragraph is reported at its own line. Child tokens carry no
-// position of their own.
-const htmlInlineRule = parser.inline.ruler.__rules__.find(rule => rule.name === 'html_inline')?.fn
-
-if (!htmlInlineRule) {
-  throw new Error('markdown-it has no html_inline rule; this markdown-it version is not supported')
-}
-
-parser.inline.ruler.at('html_inline', (state, silent) => {
-  const start = state.pos
-  const matched = htmlInlineRule(state, silent)
-
-  if (matched && !silent) {
-    state.tokens[state.tokens.length - 1].meta = { offset: start }
+  try {
+    parse(html, {
+      onError: ({ code, message, loc }) => errors.push({ code, message, offset: loc.start.offset })
+    })
+  } catch (err) {
+    // Some malformed directives crash the parser, and with it the build. The
+    // page is refused either way, so it is a fault, not a failure of this tool.
+    errors.push({ message: err.message, offset: html.length })
   }
 
-  return matched
-})
-
-/**
- * Blank a region to spaces, keeping newlines so line offsets survive.
- *
- * @param {string} text - The matched region
- * @returns {string} A string of the same length with only the newlines kept
- */
-function blank(text) {
-  return text.replace(/[^\n]/g, ' ')
+  return errors
 }
 
 /**
- * Count newlines in a string.
+ * Trace an error back to what the author wrote.
  *
- * @param {string} text - Any text
- * @returns {number} Number of `\n` characters
+ * @param {{code?: number, message: string, offset: number}} error - Vue's error
+ * @param {string} html - Rendered page the offset points into
+ * @param {import('./render.js').Chunk[]} chunks - Where the HTML came from
+ * @returns {Mistake|null} The mistake, or null when the error sits on markup
+ *   the author did not write
  */
-function newlines(text) {
-  return text.split('\n').length - 1
-}
+function traceError(error, html, chunks) {
+  const chunk = chunks.find(({ start, end }) => error.offset >= start && error.offset < end)
 
-/**
- * Every piece of raw HTML in a markdown body, with the 0-based body line it
- * starts on.
- *
- * @param {string} body - Markdown with any frontmatter removed
- * @returns {Array<{html: string, line: number}>} Raw HTML in document order,
- *   with comments blanked
- */
-function rawHtml(body) {
-  const found = []
-  // Table-cell inline tokens carry no map; their row token, met just before,
-  // does. A cell holds a single line, so the row's first line is exact.
-  let lastLine = 0
+  if (!chunk) return null
 
-  for (const token of parser.parse(body, {})) {
-    if (token.map) lastLine = token.map[0]
+  if (error.code === ErrorCodes.X_MISSING_INTERPOLATION_END) {
+    // Only the author writes `{{`, in raw HTML or not. The unclosed one is the
+    // first after the last `}}` of its block.
+    const { source } = chunk
+    const index = source.indexOf(MUSTACHE, source.lastIndexOf('}}') + 1)
 
-    if (token.type === 'html_block') {
-      found.push({ html: token.content, line: token.map[0] })
-    } else if (token.type === 'inline' && token.children) {
-      for (const child of token.children) {
-        if (child.type !== 'html_inline') continue
-
-        const before = token.content.slice(0, child.meta.offset)
-
-        found.push({ html: child.content, line: lastLine + newlines(before) })
-      }
+    return {
+      error,
+      at: error.offset,
+      text: MUSTACHE,
+      line: chunk.line + newlines(source.slice(0, Math.max(index, 0)))
     }
   }
 
-  return found.map(({ html, line }) => ({ html: html.replace(COMMENT, blank), line }))
+  if (!chunk.raw) return null
+
+  const markup = html.slice(chunk.start, chunk.end)
+  const inside = error.offset - chunk.start
+  const tag = [...markup.matchAll(MARKUP)]
+    .find(({ index, 0: text }) => inside >= index && inside < index + text.length)
+  // Not a tag (`<?php ?>`, CDATA): show the line of HTML it is on.
+  const index = tag ? tag.index : markup.lastIndexOf('\n', inside) + 1
+  const text = tag ? tag[0] : markup.slice(index).split('\n')[0]
+
+  return { error, at: chunk.start + index, text, line: chunk.line + newlines(markup.slice(0, index)) }
 }
 
 /**
- * Every unclosed placeholder element in one document.
+ * Every mistake in a rendered page that can be traced to the author's text.
+ *
+ * Each round blanks the text of one mistake, so there are at most as many
+ * rounds as tags and `{{` in the page.
+ *
+ * @param {string} rendered - Rendered page
+ * @param {import('./render.js').Chunk[]} chunks - Where the HTML came from
+ * @returns {{mistakes: Mistake[], untraced: Object|null}} The mistakes in page
+ *   order, and the first error when the page is refused but none was traced
+ */
+function findMistakes(rendered, chunks) {
+  // One mistake per tag, by offset. Blanking keeps the length, so offsets hold
+  // from one round to the next.
+  const found = new Map()
+  let html = rendered
+  let errors = templateErrors(html)
+  const [firstError = null] = errors
+
+  while (errors.length > 0) {
+    let cause = null
+
+    for (const error of errors) {
+      // The rest of the page was swallowed: what follows is a consequence.
+      if (error.offset >= html.length) break
+
+      const mistake = traceError(error, html, chunks)
+
+      if (!mistake) continue
+
+      if (CASCADING.has(error.code)) {
+        cause = mistake
+        break
+      }
+
+      if (!found.has(mistake.at)) found.set(mistake.at, mistake)
+    }
+
+    if (!cause) break
+
+    found.set(cause.at, cause)
+
+    const end = cause.at + cause.text.length
+    const blanked = html.slice(0, cause.at) + cause.text.replace(/[^\n]/g, ' ') + html.slice(end)
+
+    if (blanked === html) break
+
+    html = blanked
+    errors = templateErrors(html)
+  }
+
+  const mistakes = [...found.values()].sort((a, b) => a.at - b.at)
+
+  return { mistakes, untraced: mistakes.length > 0 ? null : firstError }
+}
+
+/**
+ * Every fault in one document that makes the Vue compiler refuse it.
  *
  * @param {string} source - Full document text, frontmatter included
  * @returns {Array<{line: number, text: string, reason: string}>} One entry per
- *   fault, in document order: `line` is the 1-based FILE line where the
- *   element starts, `text` the element exactly as written, and `reason` a
- *   one-line message naming it. Empty when the document is clean
+ *   fault, in document order: `line` is the 1-based FILE line where the tag
+ *   starts, `text` the tag exactly as written, and `reason` a one-line message
+ *   naming it. A refused page whose error cannot be traced to a tag gets one
+ *   entry on the first body line with an empty `text`. Empty when the build
+ *   accepts the page
  */
 export function findUnclosedElements(source) {
-  // VitePress strips frontmatter before markdown-it sees the page, so parse the
-  // body alone and shift its lines back to file lines.
+  // VitePress strips frontmatter before rendering, so render the body alone and
+  // shift its lines back to file lines.
   const skipped = frontmatterLineCount(source)
-  const body = source.split('\n').slice(skipped).join('\n')
-  const pieces = rawHtml(body)
+  const { html, chunks } = renderPage(source.split('\n').slice(skipped).join('\n'))
+  const { mistakes, untraced } = findMistakes(html, chunks)
 
-  const closed = new Set()
-
-  for (const { html } of pieces) {
-    for (const match of html.matchAll(CLOSING)) closed.add(match[1])
+  if (untraced) {
+    return [{ line: skipped + 1, text: '', reason: pageReason(untraced) }]
   }
 
-  const faults = []
-
-  for (const { html, line } of pieces) {
-    for (const match of html.matchAll(ELEMENT)) {
-      const name = match[1]
-
-      if (KNOWN_TAGS.has(name)) continue
-      // A self-closing element (`<Foo/>`) opens nothing.
-      if (match[2].trimEnd().endsWith('/')) continue
-      // A matching close anywhere means the author meant it as markup.
-      if (closed.has(name)) continue
-
-      const text = match[0]
-      const shown = text.replace(/\s*\n\s*/g, ' ')
-
-      faults.push({
-        line: skipped + line + newlines(html.slice(0, match.index)) + 1,
-        text,
-        reason: `unclosed element ${shown}: Vue reads it as an HTML tag; wrap it in backticks or close it`
-      })
-    }
-  }
-
-  return faults
+  return mistakes.map(({ error, text, line }) => ({
+    line: skipped + line + 1,
+    text,
+    reason: faultReason(error, text)
+  }))
 }

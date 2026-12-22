@@ -437,3 +437,107 @@ describe('findUnclosedElements: a line that starts with a component tag', () => 
     )
   })
 })
+
+describe('findUnclosedElements: every mistake is reported once', () => {
+  it('nested unclosed tags are all reported, though Vue names only the innermost', () => {
+    assert.deepEqual(faultsIn([
+      'Set <host> and the <table>',   // 4
+      'before the <b>first run.'      // 5
+    ]), [[4, '<host>'], [4, '<table>'], [5, '<b>']])
+  })
+
+  it('a mistake hidden by a tag that swallows the page is reported too', () => {
+    assert.deepEqual(faultsIn([
+      'The <title> tag.',        // 4
+      '',                        // 5
+      'Then a <slug> in text.'   // 6
+    ]), [[4, '<title>'], [6, '<slug>']])
+  })
+
+  it('a tag nested in a component that opens and closes on one line is reported', () => {
+    assert.deepEqual(faultsIn(['Text.', '', '<Foo>a <b> c</Foo> and more']), [[6, '<b>']])
+    // The same line with the inner tag closed is clean.
+    assert.deepEqual(faultsIn(['Text.', '', '<Foo>a <b>c</b></Foo> and more']), [])
+  })
+
+  it('a tag written over several lines is reported whole, at its first line', () => {
+    const source = page([
+      'See the <a',               // 4
+      '  href="/x?a>b"> link.'    // 5
+    ])
+    const [fault, ...others] = findUnclosedElements(source)
+
+    assert.deepEqual(others, [])
+    assert.deepEqual([fault.line, fault.text], [4, '<a\n  href="/x?a>b">'])
+    assert.ok(!fault.reason.includes('\n'), 'the reason stays on one line')
+  })
+})
+
+describe('findUnclosedElements: the reason says what to change', () => {
+  /**
+   * @param {string} text - One paragraph
+   * @returns {string[]} Reason of every fault in it
+   */
+  const reasons = text => findUnclosedElements(text).map(f => f.reason)
+
+  it('for an unclosed tag', () => {
+    assert.deepEqual(reasons('Read the <table> element.'), [
+      'unclosed element <table>: Vue reads it as an HTML tag; wrap it in backticks or close it'
+    ])
+  })
+
+  it('for a stray closing tag', () => {
+    assert.deepEqual(reasons('Then </span> appears.'), [
+      'stray closing tag </span>: no element is open for it to close here; remove it or wrap it in backticks'
+    ])
+  })
+
+  it('for a malformed tag, with the message of the Vue parser', () => {
+    assert.deepEqual(reasons('An <a id="1" id="2">x</a> link.'), [
+      'malformed HTML <a id="1" id="2">: Duplicate attribute'
+    ])
+    assert.deepEqual(reasons('An <a id="1" class="2">x</a> link.'), [])
+  })
+})
+
+describe('findUnclosedElements: a page refused for something no tag explains', () => {
+  it('is one fault on the first body line, with the message of the Vue parser', () => {
+    // The author's `<p>` is closed by the end of its paragraph, so the element
+    // Vue finds open is the generated one around it.
+    assert.deepEqual(findUnclosedElements(page(['# Title', '', 'Use a <p> tag here.'])), [
+      { line: 4, text: '', reason: 'Vue cannot compile this page: Element is missing end tag' }
+    ])
+    assert.deepEqual(findUnclosedElements(page(['# Title', '', 'Use a `<p>` tag here.'])), [])
+  })
+
+  it('an unclosed comment does not blame the tags around it', () => {
+    assert.deepEqual(findUnclosedElements(page(['<div>', '', '<!-- open', '', '</div>'])), [
+      { line: 4, text: '', reason: 'Vue cannot compile this page: Unexpected EOF in comment' }
+    ])
+    assert.deepEqual(findUnclosedElements(page(['<div>', '', '<!-- open -->', '', '</div>'])), [])
+  })
+})
+
+describe('findUnclosedElements: an expression left open', () => {
+  it('in prose or inline code is a fault at its line, and blames no tag around it', () => {
+    assert.deepEqual(faultsIn([
+      '<div>',                      // 4
+      '',                           // 5
+      'Shown as {{ name }} and',    // 6
+      'then {{ left open.',         // 7
+      '',                           // 8
+      '</div>'                      // 9
+    ]), [[7, '{{']])
+    assert.deepEqual(faultsIn(['Write `{{` to start.']), [[4, '{{']])
+  })
+
+  it('is clean when closed, in a fenced block, or written as entities', () => {
+    assert.deepEqual(faultsIn(['Shown as {{ name }} here.']), [])
+    assert.deepEqual(faultsIn(['```js', 'const a = "{{"', '```']), [])
+    assert.deepEqual(faultsIn(['Write &#123;&#123; to start.']), [])
+  })
+
+  it('positive control: a `-vue` fence keeps expressions live, so it is a fault', () => {
+    assert.deepEqual(faultsIn(['```js-vue', 'const a = "{{"', '```']), [[5, '{{']])
+  })
+})
