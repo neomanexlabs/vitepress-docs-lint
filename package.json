@@ -1,7 +1,7 @@
 {
   "name": "@neomanex/vitepress-docs-lint",
-  "version": "0.1.0",
-  "description": "Lint VitePress markdown for frontmatter YAML errors and unclosed <placeholder> elements, reporting every fault with file and line.",
+  "version": "0.2.0",
+  "description": "Lint VitePress markdown for frontmatter YAML errors and HTML tags that break the build, reporting every fault with file and line.",
   "type": "module",
   "exports": {
     ".": "./src/index.js",

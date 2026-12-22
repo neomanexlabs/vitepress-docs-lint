@@ -1,6 +1,6 @@
 # VitePress Docs Lint
 
-`@neomanex/vitepress-docs-lint` is a dependency-light linter for VitePress markdown sources. It catches the two content faults that break a VitePress build late and with a misleading error: frontmatter YAML that fails to parse, and bare `<placeholder>` text that the Vue template compiler reads as an unclosed HTML element. Unlike the build itself, it reports every fault in every file at once, each as `path:line: reason` pointing at the line the author wrote. Published by [Neomanex](https://neomanex.com).
+`@neomanex/vitepress-docs-lint` is a linter for VitePress markdown sources. It catches the two content faults that break a VitePress build late and with a misleading error: frontmatter YAML that fails to parse, and HTML tags the Vue template compiler refuses, from a bare `<placeholder>` in prose to a `<div>` that is never closed. Unlike the build itself, it reports every fault in every file at once, each as `path:line: reason` pointing at the line the author wrote. Published by [Neomanex](https://neomanex.com).
 
 ```bash
 npx @neomanex/vitepress-docs-lint
@@ -11,23 +11,25 @@ npx @neomanex/vitepress-docs-lint
 | Check | Fault | Why the build cannot tell you |
 |-------|-------|-------------------------------|
 | Frontmatter | YAML that does not parse, typically an unquoted colon: `title: Setup: the basics` | VitePress fails deep inside the bundler with a parser stack trace that names no page |
-| Body | A bare angle-bracket construct such as `<slug>` or `<user id>` that names no known HTML or VitePress tag and never closes | VitePress compiles each page as a Vue component; the error position is in the transformed component, not your file, and the build stops at the first offending page |
+| Body | A tag that is never closed (`<slug>`, `<table>`), a closing tag that closes nothing, a malformed tag, or a `{{` with no `}}` | VitePress compiles each page as a Vue component; the error position is in the transformed component, not your file, and the build stops at the first offending page |
 
-The body check parses each page with [markdown-it](https://github.com/markdown-it/markdown-it), configured as VitePress configures it, and inspects only the raw HTML the parser passes through to the Vue template compiler. Markdown that the parser turns into text or code never reaches the check.
+The body check keeps no list of tags and does not count openers and closers. It renders each page with [markdown-it](https://github.com/markdown-it/markdown-it) and the component rule VitePress uses, hands the result to the parser of the Vue template compiler, and traces every error back to the line and the tag you wrote. A known HTML tag is treated like any other: an unclosed `<table>` is a fault, and so is a `<div>` opened in one paragraph and closed in another, because the build refuses both.
+
+Every mistake is reported, including the ones Vue hides behind the first, and a mistake is reported once: a list item left open by your unclosed `<b>` is not a second fault. When Vue refuses a page but the error sits on generated HTML, such as a stray `<p>` inside a paragraph, the page still fails, with Vue's message on the first line of its body.
 
 What is never a fault:
 
-- Known HTML and VitePress tags (`<br>`, `<wbr>`, `<details>...</details>`, `<Badge>`), self-closing elements (`<Foo/>`) and any element whose closing tag appears in the page
+- Void tags (`<br>`, `<img>`, `<wbr>`), self-closing elements (`<Foo/>`) and tags that are properly closed, including blocks such as `<details>` with markdown inside
 - Code spans, fenced blocks (```` ``` ```` or `~~~`) and indented code blocks. Code spans end where CommonMark ends them, at a paragraph, heading, list item or table cell, so a single stray backtick never hides a fault elsewhere
 - Autolinks (`<https://example.com>`, `<ops@example.com>`), backslash-escaped brackets (`\<id>`), HTML comments, and prose such as `R<G<B` that is not a valid HTML tag
 
-Known limitation: a known HTML tag that is opened and never closed (a `<div>` with no `</div>`) is not reported, although it also breaks the build.
+Two things are outside the check. JavaScript inside `{{ }}` and attribute bindings is not evaluated. VitePress containers (`::: tip`) are read as plain paragraphs, so a tag alone on the line right after the `:::` opener, or a `{{` left open inside `::: v-pre`, can be reported although the page builds.
 
 A page with both a frontmatter fault and a body fault reports both. One faulty file never hides another.
 
 ## Install
 
-Requires Node.js 20 or newer.
+Requires Node.js 20.19 or newer.
 
 ```bash
 npm install --save-dev @neomanex/vitepress-docs-lint
@@ -103,7 +105,7 @@ repos:
         name: vitepress-docs-lint
         language: node
         entry: vitepress-docs-lint
-        additional_dependencies: ['@neomanex/vitepress-docs-lint@0.1.0']
+        additional_dependencies: ['@neomanex/vitepress-docs-lint@0.2.0']
         files: (\.md|(^|/)docs\.config\.json)$
         stages: [pre-commit]
 ```
@@ -121,7 +123,7 @@ list="$(mktemp)" || exit 2
 git diff -z --name-only --diff-filter=ACMR "$BASE_SHA" HEAD -- \
   ':(top,glob)**/*.md' ':(top,literal)docs.config.json' > "$list" || exit 2
 if [ -s "$list" ]; then
-  xargs -0 npx --yes @neomanex/vitepress-docs-lint@0.1.0 < "$list"
+  xargs -0 npx --yes @neomanex/vitepress-docs-lint@0.2.0 < "$list"
 fi
 ```
 
@@ -133,7 +135,7 @@ GitHub Actions, linting the whole corpus:
 - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
   with:
     node-version: 22
-- run: npx --yes @neomanex/vitepress-docs-lint@0.1.0
+- run: npx --yes @neomanex/vitepress-docs-lint@0.2.0
 ```
 
 ## Programmatic API
