@@ -51,9 +51,9 @@
     "provenance": true
   },
   "dependencies": {
-    "@mdit-vue/plugin-component": "^4.0.0",
-    "@vue/compiler-dom": "^3.5.48",
+    "@mdit-vue/plugin-component": "4.0.0",
+    "@vue/compiler-dom": "3.5.41",
     "js-yaml": "^5.4.3",
-    "markdown-it": "^15.0.3"
+    "markdown-it": "15.0.3"
   }
 }
