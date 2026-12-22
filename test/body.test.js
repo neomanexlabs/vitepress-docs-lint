@@ -13,6 +13,7 @@ import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 
 import { findUnclosedElements } from '../src/body.js'
+import { FRONTMATTER, page } from './page.js'
 
 describe('findUnclosedElements: every fault in a file', () => {
   it('reports ALL bare placeholders, each with its own line', () => {
@@ -163,23 +164,6 @@ describe('findUnclosedElements: code spans pair within a paragraph only', () => 
     assert.deepEqual(findUnclosedElements('Call `records_get(\nid=<slug>)` to read it.'), [])
   })
 })
-
-/**
- * Ground truth for the cases below is a one-page `vitepress build`: a page the
- * build rejects with "Element is missing end tag" must report its element at
- * the author's line, and a page the build accepts must be clean.
- */
-const FRONTMATTER = ['---', 'title: t', '---']
-
-/**
- * A page with a three-line frontmatter block, as the build sees it.
- *
- * @param {string[]} body - Body lines
- * @returns {string} Full document text
- */
-function page(body) {
-  return [...FRONTMATTER, ...body].join('\n')
-}
 
 describe('findUnclosedElements: code spans end at their inline container', () => {
   it('a stray backtick in a heading cannot mask a fault on the next line', () => {
