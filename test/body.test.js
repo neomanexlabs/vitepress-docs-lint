@@ -501,16 +501,16 @@ describe('findUnclosedElements: the reason says what to change', () => {
 })
 
 describe('findUnclosedElements: a page refused for something no tag explains', () => {
-  it('is one fault on the first body line, with the message of the Vue parser', () => {
+  it('is one fault on the line of the block, with the message of the Vue parser', () => {
     // The author's `<p>` is closed by the end of its paragraph, so the element
     // Vue finds open is the generated one around it.
     assert.deepEqual(findUnclosedElements(page(['# Title', '', 'Use a <p> tag here.'])), [
-      { line: 4, text: '', reason: 'Vue cannot compile this page: Element is missing end tag' }
+      { line: 6, text: '', reason: 'Vue cannot compile this page: Element is missing end tag' }
     ])
     assert.deepEqual(findUnclosedElements(page(['# Title', '', 'Use a `<p>` tag here.'])), [])
   })
 
-  it('an unclosed comment does not blame the tags around it', () => {
+  it('an unclosed comment is on the first body line and blames no tag around it', () => {
     assert.deepEqual(findUnclosedElements(page(['<div>', '', '<!-- open', '', '</div>'])), [
       { line: 4, text: '', reason: 'Vue cannot compile this page: Unexpected EOF in comment' }
     ])

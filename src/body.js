@@ -181,8 +181,9 @@ function findMistakes(rendered, chunks) {
  *   fault, in document order: `line` is the 1-based FILE line where the tag
  *   starts, `text` the tag exactly as written, and `reason` a one-line message
  *   naming it. A refused page whose error cannot be traced to a tag gets one
- *   entry on the first body line with an empty `text`. Empty when the build
- *   accepts the page
+ *   entry with an empty `text`, on the line of the block Vue stopped at, or on
+ *   the first body line when there is none. Empty when the build accepts the
+ *   page
  */
 export function findUnclosedElements(source) {
   // VitePress strips frontmatter before rendering, so render the body alone and
@@ -192,7 +193,11 @@ export function findUnclosedElements(source) {
   const { mistakes, untraced } = findMistakes(html, chunks)
 
   if (untraced) {
-    return [{ line: skipped + 1, text: '', reason: pageReason(untraced) }]
+    // Generated markup knows the block it was made for. An error at the end of
+    // the page belongs to no block.
+    const block = chunks.find(({ start, end }) => untraced.offset >= start && untraced.offset < end)
+
+    return [{ line: skipped + (block?.line ?? 0) + 1, text: '', reason: pageReason(untraced) }]
   }
 
   return mistakes.map(({ error, text, line }) => ({

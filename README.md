@@ -15,7 +15,7 @@ npx @neomanex/vitepress-docs-lint
 
 The body check keeps no list of tags and does not count openers and closers. It renders each page with [markdown-it](https://github.com/markdown-it/markdown-it) and the component rule VitePress uses, hands the result to the parser of the Vue template compiler, and traces every error back to the line and the tag you wrote. A known HTML tag is treated like any other: an unclosed `<table>` is a fault, and so is a `<div>` opened in one paragraph and closed in another, because the build refuses both.
 
-Every mistake is reported, including the ones Vue hides behind the first, and a mistake is reported once: a list item left open by your unclosed `<b>` is not a second fault. When Vue refuses a page but the error sits on generated HTML, such as a stray `<p>` inside a paragraph, the page still fails, with Vue's message on the first line of its body.
+Every mistake is reported, including the ones Vue hides behind the first, and a mistake is reported once: a list item left open by your unclosed `<b>` is not a second fault. When Vue refuses a page but the error sits on generated HTML, such as a stray `<p>` inside a paragraph, the page still fails, with Vue's message on the line where that paragraph starts. A comment that never ends is reported on the first line of the body.
 
 What is never a fault:
 
