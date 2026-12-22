@@ -266,3 +266,174 @@ describe('findUnclosedElements: a stray backtick far from the fault', () => {
     assert.deepEqual(faults.map(f => [f.line, f.text]), [[expectedLine, '<id>']])
   })
 })
+
+/**
+ * Line and tag of every fault, the part of the result the cases below compare.
+ *
+ * @param {string[]} body - Body lines, placed after a three-line frontmatter
+ * @returns {Array<[number, string]>} One `[line, text]` pair per fault
+ */
+function faultsIn(body) {
+  return findUnclosedElements(page(body)).map(f => [f.line, f.text])
+}
+
+describe('findUnclosedElements: a known HTML tag left open', () => {
+  it('in a paragraph over several lines is a fault at its own line', () => {
+    assert.deepEqual(faultsIn([
+      'The export reads every row',    // 4
+      'from the <table> element',      // 5
+      'and prints one line for each.'  // 6
+    ]), [[5, '<table>']])
+  })
+
+  it('in a table cell is a fault at its row', () => {
+    assert.deepEqual(faultsIn([
+      '| Name | Use |',              // 4
+      '|------|-----|',              // 5
+      '| rows | plain text |',       // 6
+      '| grid | a <table> here |',   // 7
+      '| last | plain text |'        // 8
+    ]), [[7, '<table>']])
+  })
+
+  it('in a heading is a fault at the heading', () => {
+    assert.deepEqual(faultsIn([
+      '# Title',                    // 4
+      '',                           // 5
+      '## The <section> element',   // 6
+      '',                           // 7
+      'Text.'                       // 8
+    ]), [[6, '<section>']])
+  })
+
+  it('in a list item is one fault, at the item that opens it', () => {
+    assert.deepEqual(faultsIn([
+      '- first item',       // 4
+      '- second <b>item',   // 5
+      '- third item'        // 6
+    ]), [[5, '<b>']])
+  })
+
+  it('does not blame the list around it when the tag swallows the rest of the page', () => {
+    // Vue reads everything after `<title>` as text, so it also reports the
+    // generated `<li>` and `<ul>` as unclosed. The author wrote neither.
+    assert.deepEqual(faultsIn([
+      '- first item',        // 4
+      '- the <title> tag',   // 5
+      '- third item'         // 6
+    ]), [[5, '<title>']])
+  })
+
+  it('closed in the same place is clean', () => {
+    assert.deepEqual(faultsIn(['Press the', '<kbd>x</kbd> key', 'to close.']), [])
+    assert.deepEqual(faultsIn(['| Name |', '|------|', '| a <b>bold</b> cell |']), [])
+    assert.deepEqual(faultsIn(['## The <b>bold</b> word']), [])
+    assert.deepEqual(faultsIn(['- first item', '- second <b>item</b>']), [])
+  })
+})
+
+describe('findUnclosedElements: tags that do not pair up', () => {
+  it('a <div> opened in one paragraph and closed in another is a fault at both ends', () => {
+    // markdown-it closes the first paragraph while the `<div>` is still open,
+    // so Vue reports the opener as unclosed and the closing tag as invalid.
+    assert.deepEqual(faultsIn([
+      'Open <div> here.',      // 4
+      '',                      // 5
+      'Close </div> there.'    // 6
+    ]), [[4, '<div>'], [6, '</div>']])
+  })
+
+  it('a closing tag that was never opened is a fault at its line', () => {
+    assert.deepEqual(faultsIn([
+      '# Title',      // 4
+      '',             // 5
+      'Some text.',   // 6
+      '',             // 7
+      '</div>',       // 8
+      '',             // 9
+      'More text.'    // 10
+    ]), [[8, '</div>']])
+  })
+
+  it('two different mistakes on one page are two faults, in line order', () => {
+    assert.deepEqual(faultsIn([
+      'Read the <table> element.',   // 4
+      '',                            // 5
+      'A paragraph with no tags.',   // 6
+      '',                            // 7
+      'Then </span> appears.'        // 8
+    ]), [[4, '<table>'], [8, '</span>']])
+  })
+})
+
+describe('findUnclosedElements: balanced HTML the build accepts', () => {
+  it('a <div> around markdown separated by blank lines is clean', () => {
+    assert.deepEqual(faultsIn(['<div>', '', 'Some **bold** text.', '', '</div>']), [])
+  })
+
+  it('positive control: the same <div> without its closing tag is a fault', () => {
+    assert.deepEqual(faultsIn(['<div>', '', 'Some **bold** text.']), [[4, '<div>']])
+  })
+
+  it('nested balanced blocks are clean', () => {
+    assert.deepEqual(faultsIn([
+      '<div>', '<section>', '', 'A paragraph.', '',
+      '<div>', '', '- item', '', '</div>',
+      '</section>', '</div>'
+    ]), [])
+  })
+
+  it('positive control: nested blocks with the inner <div> left open are a fault at that <div>', () => {
+    assert.deepEqual(faultsIn([
+      '<div>',          // 4
+      '<section>',      // 5
+      '',               // 6
+      'A paragraph.',   // 7
+      '',               // 8
+      '<div>',          // 9
+      '',               // 10
+      '- item',         // 11
+      '',               // 12
+      '</section>',     // 13
+      '</div>'          // 14
+    ]), [[9, '<div>']])
+  })
+
+  it('void tags need no closing tag', () => {
+    assert.deepEqual(faultsIn([
+      'One<br>two <img src="/a.png" alt="a"> three.', '', '<hr>', '', '<br>'
+    ]), [])
+  })
+
+  it('positive control: a tag that is not void, beside a void one, is a fault', () => {
+    assert.deepEqual(faultsIn(['One<br>two <span> three.']), [[4, '<span>']])
+  })
+
+  it('<details> and <summary> pairs are clean', () => {
+    assert.deepEqual(faultsIn([
+      '<details><summary>More</summary>', '', 'Body text.', '', '</details>'
+    ]), [])
+  })
+
+  it('positive control: a <summary> left open inside <details> is a fault', () => {
+    assert.deepEqual(faultsIn([
+      '<details><summary>More', '', 'Body text.', '', '</details>'
+    ]), [[4, '<summary>']])
+  })
+})
+
+describe('findUnclosedElements: a line that starts with a component tag', () => {
+  // VitePress adds a block rule for components: a line that STARTS with an
+  // unknown tag is raw HTML to its end, so backticks on it are plain text and a
+  // closing tag between them really closes the element.
+  it('is clean when the closing tag sits in backticks on the same line', () => {
+    assert.deepEqual(faultsIn(['<foo> and later the closing tag `</foo>` in code.']), [])
+  })
+
+  it('positive control: the same text with the tag mid-line is a fault', () => {
+    assert.deepEqual(
+      faultsIn(['Use <foo> and later the closing tag `</foo>` in code.']),
+      [[4, '<foo>']]
+    )
+  })
+})
