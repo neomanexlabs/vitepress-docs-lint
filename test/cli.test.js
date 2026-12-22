@@ -219,3 +219,17 @@ describe('CLI unexpected errors', () => {
     assert.doesNotMatch(stderr, /^\s+at /m)
   })
 })
+
+describe('a parser that cannot be set up', () => {
+  it('is an unexpected error, exit 2, not a fault in the pages', () => {
+    write('docs.config.json', JSON.stringify(MANIFEST))
+    write('docs/page.md', '# Clean page')
+
+    const preload = new URL('./fixtures/broken-parser.js', import.meta.url).href
+    const result = spawnSync(process.execPath, ['--import', preload, CLI], { cwd: repo, encoding: 'utf-8' })
+
+    assert.equal(result.status, 2)
+    assert.match(result.stderr, /unexpected error: parser setup failed/)
+    assert.equal(result.stdout, '')
+  })
+})
